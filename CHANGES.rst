@@ -2,6 +2,8 @@
 
 Unreleased
 
+-   Fix ``Context.lookup_default`` leaking the internal ``UNSET`` sentinel
+    instead of returning ``None`` when no default is set. :issue:`3145`
 -   Fix handling of ``flag_value`` when ``is_flag=False`` to allow such options to be
     used without an explicit value. :issue:`3084`
 

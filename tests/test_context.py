@@ -780,3 +780,67 @@ def test_propagate_opt_prefixes():
     ctx = click.Context(click.Command("test2"), parent=parent)
 
     assert ctx._opt_prefixes == {"-", "--", "!"}
+
+
+def test_lookup_default_returns_none_not_sentinel():
+    """lookup_default must return None (not the internal UNSET sentinel)
+    when the parameter has no default in the default_map.
+
+    Regression test for https://github.com/pallets/click/issues/3145
+    """
+    cmd = click.Command("test")
+    ctx = click.Context(cmd)
+
+    # No default_map at all
+    result = ctx.lookup_default("nonexistent")
+    assert result is None
+
+    # With a default_map, but parameter not in it
+    ctx.default_map = {"other_param": "value"}
+    result = ctx.lookup_default("nonexistent")
+    assert result is None
+
+    # With a default_map, parameter IS in it
+    ctx.default_map = {"my_param": "hello"}
+    result = ctx.lookup_default("my_param")
+    assert result == "hello"
+
+    # With a default_map, parameter value is None (should return None, not sentinel)
+    ctx.default_map = {"my_param": None}
+    result = ctx.lookup_default("my_param")
+    assert result is None
+
+
+def test_lookup_default_subclass_no_sentinel_leak():
+    """Subclasses of Context that override lookup_default and call super()
+    should never see the internal UNSET sentinel.
+
+    Regression test for https://github.com/pallets/click/issues/3145
+    """
+
+    class CustomContext(click.Context):
+        def lookup_default(self, name, call=True):
+            default = super().lookup_default(name, call=call)
+            # In the bug, this would be the UNSET sentinel, not None
+            if default is not None:
+                return default
+            # Fall back to prefix-based lookup
+            prefix = name.split("_", 1)[0]
+            group = getattr(self, "default_map", None) or {}
+            sub = group.get(prefix)
+            if isinstance(sub, dict):
+                return sub.get(name)
+            return None
+
+    cmd = click.Command("test")
+    ctx = CustomContext(cmd, info_name=None)
+    ctx.default_map = {"app": {"app_email": "test@example.com"}}
+
+    # Without the fix, this would return the UNSET sentinel
+    # because super().lookup_default("email") leaked UNSET
+    val = ctx.lookup_default("email")
+    assert val is None
+
+    # Prefix-based lookup should work
+    val = ctx.lookup_default("app_email")
+    assert val == "test@example.com"
